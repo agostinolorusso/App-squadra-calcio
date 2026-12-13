@@ -1,0 +1,341 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile isolated under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "activeClubId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "User's club membership summary under /users/{userId}/memberships/{clubId}.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubLogoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "COACH", "DIRECTOR", "SOCIAL_MANAGER", "COLLABORATOR"] },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "clubName", "role", "joinedAt", "updatedAt"]
+    },
+    "Club": {
+      "title": "Club",
+      "description": "Football club root tenant entity.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "city": { "type": "string" },
+        "stadium": { "type": "string" },
+        "seasonName": { "type": "string" },
+        "accentColorId": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["ownerId", "name", "city", "stadium", "seasonName", "accentColorId", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ClubMember": {
+      "title": "ClubMember",
+      "description": "Collaborator account & RBAC permissions inside a club.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "clubId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "COACH", "DIRECTOR", "SOCIAL_MANAGER", "COLLABORATOR"] },
+        "permissions": { "type": "object" },
+        "inviteCode": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "clubId", "displayName", "email", "role", "permissions", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Email or link-based collaborator invitation.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubLogoUrl": { "type": "string" },
+        "invitedEmail": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "COACH", "DIRECTOR", "SOCIAL_MANAGER", "COLLABORATOR"] },
+        "permissions": { "type": "object" },
+        "invitedByUid": { "type": "string" },
+        "invitedByName": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
+        "acceptedByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "clubName", "invitedEmail", "role", "permissions", "invitedByUid", "invitedByName", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Squad player profile and season stats.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "jerseyNumber": { "type": "integer" },
+        "position": { "type": "string", "enum": ["GK", "DEF", "MID", "FWD"] },
+        "birthDate": { "type": "string" },
+        "appearances": { "type": "integer" },
+        "goals": { "type": "integer" },
+        "assists": { "type": "integer" },
+        "yellowCards": { "type": "integer" },
+        "redCards": { "type": "integer" },
+        "notes": { "type": "string" },
+        "fitnessStatus": { "type": "string", "enum": ["FIT", "DOUBTFUL", "INJURED", "SUSPENDED"] },
+        "injuryNote": { "type": "string" },
+        "expectedReturn": { "type": "string" },
+        "preferredFoot": { "type": "string" },
+        "rating": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "firstName", "lastName", "jerseyNumber", "position", "birthDate", "appearances", "goals", "assists", "yellowCards", "redCards", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ClubEvent": {
+      "title": "ClubEvent",
+      "description": "Match, training, tournament, or club event including scorers, live match events, ratings, and call-ups.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "type": { "type": "string", "enum": ["MATCH", "TRAINING", "TOURNAMENT", "CLUB_EVENT"] },
+        "title": { "type": "string" },
+        "opponent": { "type": "string" },
+        "dateTimeMillis": { "type": "integer" },
+        "venue": { "type": "string" },
+        "homeMatch": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "homeGoals": { "type": "integer" },
+        "awayGoals": { "type": "integer" },
+        "scorers": { "type": "array" },
+        "calledUpIds": { "type": "array" },
+        "callUpResponses": { "type": "object" },
+        "callUpNotes": { "type": "object" },
+        "statsSynced": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "liveEvents": { "type": "array" },
+        "matchRatings": { "type": "object" },
+        "manOfTheMatchId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "type", "title", "opponent", "dateTimeMillis", "venue", "homeMatch", "completed", "homeGoals", "awayGoals", "scorers", "calledUpIds", "callUpResponses", "callUpNotes", "statsSynced", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Communication": {
+      "title": "Communication",
+      "description": "Internal club noticeboard post with read tracking.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["OFFICIAL", "ALERT", "TRAINING", "MATCH", "CLUB"] },
+        "pinned": { "type": "boolean" },
+        "targetRoles": { "type": "array" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "title", "body", "category", "pinned", "targetRoles", "authorUid", "authorName", "readByUids", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Sponsor": {
+      "title": "Sponsor",
+      "description": "Club sponsor partnership entry.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "name": { "type": "string" },
+        "tier": { "type": "string", "enum": ["MAIN", "TECHNICAL", "GOLD", "SUPPORTER"] },
+        "logoUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "contactName": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "websiteUrl": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "name", "tier", "description", "contactName", "contactEmail", "contactPhone", "websiteUrl", "memberUids", "createdAt", "updatedAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Social media content calendar, graphics archive, and workflow item.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "title": { "type": "string" },
+        "caption": { "type": "string" },
+        "platform": { "type": "string", "enum": ["INSTAGRAM", "TIKTOK", "FACEBOOK", "X", "YOUTUBE"] },
+        "status": { "type": "string", "enum": ["IDEA", "TO_CREATE", "IN_REVIEW", "APPROVED", "PUBLISHED"] },
+        "scheduledAtMillis": { "type": "integer" },
+        "mediaUrl": { "type": "string" },
+        "assignedToUid": { "type": "string" },
+        "assignedToName": { "type": "string" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "title", "caption", "platform", "status", "scheduledAtMillis", "assignedToUid", "assignedToName", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity audit trail of collaborator modifications.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "summary": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "actorUid", "actorName", "actorRole", "action", "targetType", "summary", "memberUids", "createdAt"]
+    },
+    "TacticBoard": {
+      "title": "TacticBoard",
+      "description": "Interactive pitch tactical formation and freehand chalk strokes.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "title": { "type": "string" },
+        "formation": { "type": "string" },
+        "slots": { "type": "array" },
+        "strokesJson": { "type": "string" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "title", "formation", "slots", "strokesJson", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Club treasury cashflow entry or player fee.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE", "PLAYER_FEE"] },
+        "category": { "type": "string" },
+        "amountCents": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PAID", "PENDING"] },
+        "dateMillis": { "type": "integer" },
+        "playerId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "title", "type", "category", "amountCents", "status", "dateMillis", "playerId", "playerName", "notes", "memberUids", "createdAt", "updatedAt"]
+    },
+    "KitItem": {
+      "title": "KitItem",
+      "description": "Club kit, jersey, ball, medical, and field equipment inventory item.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["JERSEY", "TRAINING_GEAR", "BALLS", "MEDICAL", "EQUIPMENT"] },
+        "quantity": { "type": "integer" },
+        "sizesSummary": { "type": "string" },
+        "conditionNote": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["clubId", "name", "category", "quantity", "sizesSummary", "conditionNote", "memberUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Personal profile for authenticated user."
+    },
+    "/users/{userId}/memberships/{clubId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Club memberships index for fast workspace loading."
+    },
+    "/clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/Club" },
+      "description": "Club workspace root document."
+    },
+    "/clubs/{clubId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ClubMember" },
+      "description": "Club collaborators with roles and granular permissions."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Email or link-based collaborator invitations."
+    },
+    "/clubs/{clubId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Club squad players."
+    },
+    "/clubs/{clubId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ClubEvent" },
+      "description": "Matches, trainings, tournaments, club events, and call-ups."
+    },
+    "/clubs/{clubId}/communications/{commId}": {
+      "schema": { "$ref": "#/entities/Communication" },
+      "description": "Internal club noticeboard posts."
+    },
+    "/clubs/{clubId}/sponsors/{sponsorId}": {
+      "schema": { "$ref": "#/entities/Sponsor" },
+      "description": "Club sponsors and partnership details."
+    },
+    "/clubs/{clubId}/social_posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Social media content planning and graphics archive."
+    },
+    "/clubs/{clubId}/tactics/{tacticId}": {
+      "schema": { "$ref": "#/entities/TacticBoard" },
+      "description": "Saved tactical formations and pitch drawings."
+    },
+    "/clubs/{clubId}/finances/{entryId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Club treasury income, expenses, and player fees."
+    },
+    "/clubs/{clubId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/KitItem" },
+      "description": "Kit room and equipment inventory."
+    },
+    "/clubs/{clubId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable collaborator change audit log."
+    }
+  }
+}

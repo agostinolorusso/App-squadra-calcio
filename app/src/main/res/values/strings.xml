@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Football Club Manager</string>
+    <string name="app_tagline">Gestione professionale per società calcistiche</string>
+    <string name="sign_in_google">Accedi con Google</string>
+    <string name="signing_in">Accesso in corso…</string>
+    <string name="sign_out">Esci</string>
+    <string name="cd_club_logo">Logo della società</string>
+    <string name="cd_player_photo">Foto giocatore</string>
+    <string name="cd_sponsor_logo">Logo sponsor</string>
+    <string name="cd_social_media">Grafica social</string>
+</resources>

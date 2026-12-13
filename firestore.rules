@@ -1,0 +1,642 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidMemberUids(listVal) {
+      return listVal is list &&
+             listVal.size() >= 1 &&
+             listVal.size() <= 50 &&
+             listVal[0] is string;
+    }
+
+    function isValidRole(role) {
+      return role in ['OWNER', 'ADMIN', 'COACH', 'DIRECTOR', 'SOCIAL_MANAGER', 'COLLABORATOR'];
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+             perms.keys().hasOnly([
+               'manage_squad',
+               'manage_calendar',
+               'manage_callups',
+               'manage_communications',
+               'manage_sponsors',
+               'manage_social',
+               'manage_finances',
+               'view_stats',
+               'view_audit',
+               'manage_members'
+             ]);
+    }
+
+    function isClubMember(clubId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid));
+    }
+
+    function memberDoc(clubId) {
+      return get(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)).data;
+    }
+
+    function isClubOwner(clubId) {
+      return isSignedIn() &&
+             get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasPermission(clubId, perm) {
+      return isClubMember(clubId) &&
+             (memberDoc(clubId).role == 'OWNER' || memberDoc(clubId).permissions[perm] == true);
+    }
+
+    function isValidOptionalMediaUrl(data, fieldName) {
+      return !(fieldName in data) ||
+             (data[fieldName] is string && data[fieldName].size() <= 80000);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             isValidOptionalMediaUrl(data, 'photoUrl') &&
+             (!('activeClubId' in data) || (data.activeClubId is string && data.activeClubId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMembership(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.clubName is string && data.clubName.size() >= 1 && data.clubName.size() <= 100 &&
+             isValidOptionalMediaUrl(data, 'clubLogoUrl') &&
+             isValidRole(data.role) &&
+             data.joinedAt is timestamp && data.joinedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidClub(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.city is string && data.city.size() <= 80 &&
+             data.stadium is string && data.stadium.size() <= 100 &&
+             data.seasonName is string && data.seasonName.size() >= 1 && data.seasonName.size() <= 40 &&
+             data.accentColorId is string && data.accentColorId.size() >= 1 && data.accentColorId.size() <= 30 &&
+             isValidOptionalMediaUrl(data, 'logoUrl') &&
+             isValidMemberUids(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidClubMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.clubId is string && isValidId(data.clubId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             isValidOptionalMediaUrl(data, 'photoUrl') &&
+             isValidRole(data.role) &&
+             isValidPermissionsMap(data.permissions) &&
+             (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.clubName is string && data.clubName.size() >= 1 && data.clubName.size() <= 100 &&
+             isValidOptionalMediaUrl(data, 'clubLogoUrl') &&
+             data.invitedEmail is string && data.invitedEmail.size() <= 120 &&
+             data.role in ['ADMIN', 'COACH', 'DIRECTOR', 'SOCIAL_MANAGER', 'COLLABORATOR'] &&
+             isValidPermissionsMap(data.permissions) &&
+             data.invitedByUid is string && data.invitedByUid.size() >= 1 && data.invitedByUid.size() <= 128 &&
+             data.invitedByName is string && data.invitedByName.size() >= 1 && data.invitedByName.size() <= 80 &&
+             data.status in ['PENDING', 'ACCEPTED', 'REVOKED'] &&
+             (!('acceptedByUid' in data) || (data.acceptedByUid is string && data.acceptedByUid.size() <= 128)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlayer(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+             data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 60 &&
+             isValidOptionalMediaUrl(data, 'photoUrl') &&
+             data.jerseyNumber is int && data.jerseyNumber >= 1 && data.jerseyNumber <= 99 &&
+             data.position in ['GK', 'DEF', 'MID', 'FWD'] &&
+             data.birthDate is string && data.birthDate.size() <= 20 &&
+             data.appearances is int && data.appearances >= 0 && data.appearances <= 1000 &&
+             data.goals is int && data.goals >= 0 && data.goals <= 1000 &&
+             data.assists is int && data.assists >= 0 && data.assists <= 1000 &&
+             data.yellowCards is int && data.yellowCards >= 0 && data.yellowCards <= 200 &&
+             data.redCards is int && data.redCards >= 0 && data.redCards <= 100 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             (!('fitnessStatus' in data) || data.fitnessStatus in ['FIT', 'DOUBTFUL', 'INJURED', 'SUSPENDED']) &&
+             (!('injuryNote' in data) || (data.injuryNote is string && data.injuryNote.size() <= 400)) &&
+             (!('expectedReturn' in data) || (data.expectedReturn is string && data.expectedReturn.size() <= 40)) &&
+             (!('preferredFoot' in data) || (data.preferredFoot is string && data.preferredFoot.size() <= 30)) &&
+             (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 99)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEvent(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.type in ['MATCH', 'TRAINING', 'TOURNAMENT', 'CLUB_EVENT'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.opponent is string && data.opponent.size() <= 100 &&
+             data.dateTimeMillis is int && data.dateTimeMillis > 0 &&
+             data.venue is string && data.venue.size() <= 120 &&
+             data.homeMatch is bool &&
+             data.completed is bool &&
+             data.homeGoals is int && data.homeGoals >= 0 && data.homeGoals <= 99 &&
+             data.awayGoals is int && data.awayGoals >= 0 && data.awayGoals <= 99 &&
+             data.scorers is list && data.scorers.size() <= 30 &&
+             data.calledUpIds is list && data.calledUpIds.size() <= 50 &&
+             (data.calledUpIds.size() == 0 || data.calledUpIds[0] is string) &&
+             data.callUpResponses is map &&
+             data.callUpNotes is map &&
+             data.statsSynced is bool &&
+             data.notes is string && data.notes.size() <= 1500 &&
+             (!('liveEvents' in data) || (data.liveEvents is list && data.liveEvents.size() <= 60)) &&
+             (!('matchRatings' in data) || data.matchRatings is map) &&
+             (!('manOfTheMatchId' in data) || (data.manOfTheMatchId is string && data.manOfTheMatchId.size() <= 128)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommunication(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 3000 &&
+             data.category in ['OFFICIAL', 'ALERT', 'TRAINING', 'MATCH', 'CLUB'] &&
+             data.pinned is bool &&
+             data.targetRoles is list && data.targetRoles.size() <= 10 &&
+             (data.targetRoles.size() == 0 || data.targetRoles[0] is string) &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.readByUids is list && data.readByUids.size() <= 50 &&
+             (data.readByUids.size() == 0 || data.readByUids[0] is string) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSponsor(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.tier in ['MAIN', 'TECHNICAL', 'GOLD', 'SUPPORTER'] &&
+             isValidOptionalMediaUrl(data, 'logoUrl') &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.contactName is string && data.contactName.size() <= 80 &&
+             data.contactEmail is string && data.contactEmail.size() <= 120 &&
+             data.contactPhone is string && data.contactPhone.size() <= 40 &&
+             data.websiteUrl is string && data.websiteUrl.size() <= 250 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSocialPost(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.caption is string && data.caption.size() <= 2500 &&
+             data.platform in ['INSTAGRAM', 'TIKTOK', 'FACEBOOK', 'X', 'YOUTUBE'] &&
+             data.status in ['IDEA', 'TO_CREATE', 'IN_REVIEW', 'APPROVED', 'PUBLISHED'] &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis >= 0 &&
+             isValidOptionalMediaUrl(data, 'mediaUrl') &&
+             data.assignedToUid is string && data.assignedToUid.size() <= 128 &&
+             data.assignedToName is string && data.assignedToName.size() <= 80 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 40 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 40 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTacticBoard(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.formation is string && data.formation.size() >= 1 && data.formation.size() <= 30 &&
+             data.slots is list && data.slots.size() <= 18 &&
+             data.strokesJson is string && data.strokesJson.size() <= 40000 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFinanceEntry(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.type in ['INCOME', 'EXPENSE', 'PLAYER_FEE'] &&
+             data.category is string && data.category.size() <= 60 &&
+             data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 1000000000 &&
+             data.status in ['PAID', 'PENDING'] &&
+             data.dateMillis is int && data.dateMillis >= 0 &&
+             data.playerId is string && data.playerId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() <= 120 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidKitItem(data) {
+      return data.clubId is string && isValidId(data.clubId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.category in ['JERSEY', 'TRAINING_GEAR', 'BALLS', 'MEDICAL', 'EQUIPMENT'] &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 10000 &&
+             data.sizesSummary is string && data.sizesSummary.size() <= 120 &&
+             data.conditionNote is string && data.conditionNote.size() <= 300 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- 1. USER PROFILE & MEMBERSHIPS (STRICT PII ISOLATION) ---
+    match /users/{userId} {
+      allow get: if isOwnerUid(userId) && isValidId(userId);
+      allow list: if isOwnerUid(userId);
+      allow create: if isOwnerUid(userId) && isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'activeClubId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwnerUid(userId) && isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'activeClubId', 'updatedAt']);
+      allow delete: if isOwnerUid(userId) && isValidId(userId);
+
+      match /memberships/{clubId} {
+        allow get: if isOwnerUid(userId) && isValidId(clubId);
+        allow list: if isOwnerUid(userId);
+        allow create: if isOwnerUid(userId) && isValidId(clubId) &&
+                         incoming().clubId == clubId &&
+                         incoming().keys().hasAll(['clubId', 'clubName', 'role', 'joinedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'clubName', 'clubLogoUrl', 'role', 'joinedAt', 'updatedAt']) &&
+                         isValidMembership(incoming()) &&
+                         (exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(userId)) ||
+                          existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(userId)));
+        allow update: if isOwnerUid(userId) && isValidId(clubId) &&
+                         isValidMembership(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['clubName', 'clubLogoUrl', 'role', 'updatedAt']);
+        allow delete: if isOwnerUid(userId) && isValidId(clubId);
+      }
+    }
+
+    // --- 2. INVITES (TOP-LEVEL BY UNGUESSABLE CODE) ---
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode) && (
+        (existing().status == 'PENDING' &&
+         (existing().invitedEmail == '' ||
+          ('email' in request.auth.token &&
+           request.auth.token.email is string &&
+           request.auth.token.email_verified == true &&
+           request.auth.token.email.lower() == existing().invitedEmail.lower()))) ||
+        isClubMember(existing().clubId)
+      );
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() && isValidId(inviteCode) &&
+                       incoming().keys().hasAll(['clubId', 'clubName', 'invitedEmail', 'role', 'permissions', 'invitedByUid', 'invitedByName', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['clubId', 'clubName', 'clubLogoUrl', 'invitedEmail', 'role', 'permissions', 'invitedByUid', 'invitedByName', 'status', 'acceptedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidInvite(incoming()) &&
+                       incoming().invitedByUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       hasPermission(incoming().clubId, 'manage_members');
+      allow update: if isSignedIn() && isValidId(inviteCode) &&
+                       isValidInvite(incoming()) &&
+                       incoming().clubId == existing().clubId &&
+                       incoming().invitedByUid == existing().invitedByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         (hasPermission(existing().clubId, 'manage_members') &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberUids', 'updatedAt'])) ||
+                         (existing().status == 'PENDING' &&
+                          incoming().status == 'ACCEPTED' &&
+                          incoming().acceptedByUid == request.auth.uid &&
+                          (existing().invitedEmail == '' ||
+                           ('email' in request.auth.token &&
+                            request.auth.token.email is string &&
+                            request.auth.token.email_verified == true &&
+                            request.auth.token.email.lower() == existing().invitedEmail.lower())) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])) ||
+                         (isClubMember(existing().clubId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(inviteCode) && hasPermission(existing().clubId, 'manage_members');
+    }
+
+    // --- 3. CLUB WORKSPACES & SUBCOLLECTIONS ---
+    match /clubs/{clubId} {
+      allow get: if isSignedIn() && isValidId(clubId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() && isValidId(clubId) &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'city', 'stadium', 'seasonName', 'accentColorId', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'city', 'stadium', 'seasonName', 'accentColorId', 'logoUrl', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidClub(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids;
+      allow update: if isSignedIn() && isValidId(clubId) &&
+                       isValidClub(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         ((hasPermission(clubId, 'manage_members') || isClubOwner(clubId)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'stadium', 'seasonName', 'accentColorId', 'logoUrl', 'memberUids', 'updatedAt'])) ||
+                         (!(request.auth.uid in existing().memberUids) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                          request.auth.uid in incoming().memberUids &&
+                          existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)))
+                       );
+      allow delete: if isSignedIn() && isValidId(clubId) && existing().ownerId == request.auth.uid;
+
+      // Members / Collaborators
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(memberId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(memberId) &&
+                         incoming().keys().hasAll(['userId', 'clubId', 'displayName', 'email', 'role', 'permissions', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'clubId', 'displayName', 'email', 'photoUrl', 'role', 'permissions', 'inviteCode', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidClubMember(incoming()) &&
+                         incoming().userId == memberId &&
+                         incoming().clubId == clubId &&
+                         request.auth.uid == memberId && (
+                           (incoming().role == 'OWNER' &&
+                            getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.ownerId == request.auth.uid) ||
+                           (('inviteCode' in incoming()) &&
+                            incoming().inviteCode is string &&
+                            exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+                            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.clubId == clubId &&
+                            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.status == 'PENDING' &&
+                            getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.status == 'ACCEPTED' &&
+                            incoming().role == get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.role &&
+                            incoming().permissions == get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.permissions &&
+                            (get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.invitedEmail == '' ||
+                             ('email' in request.auth.token &&
+                              request.auth.token.email is string &&
+                              request.auth.token.email_verified == true &&
+                              request.auth.token.email.lower() == get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.invitedEmail.lower())))
+                         );
+        allow update: if isSignedIn() && isValidId(memberId) &&
+                         isValidClubMember(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           ((isClubOwner(clubId) || hasPermission(clubId, 'manage_members')) &&
+                            (existing().role != 'OWNER' || incoming().role == 'OWNER') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            incoming().memberUids == get(/databases/$(database)/documents/clubs/$(clubId)).data.memberUids) ||
+                           (request.auth.uid == memberId &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(memberId) &&
+                         (isClubOwner(clubId) || hasPermission(clubId, 'manage_members')) &&
+                         memberId != get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerId;
+      }
+
+      // Squad Players
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidId(playerId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(playerId) &&
+                         incoming().keys().hasAll(['clubId', 'firstName', 'lastName', 'jerseyNumber', 'position', 'birthDate', 'appearances', 'goals', 'assists', 'yellowCards', 'redCards', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'firstName', 'lastName', 'photoUrl', 'jerseyNumber', 'position', 'birthDate', 'appearances', 'goals', 'assists', 'yellowCards', 'redCards', 'notes', 'fitnessStatus', 'injuryNote', 'expectedReturn', 'preferredFoot', 'rating', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidPlayer(incoming()) &&
+                         incoming().clubId == clubId &&
+                         hasPermission(clubId, 'manage_squad');
+        allow update: if isSignedIn() && isValidId(playerId) &&
+                         isValidPlayer(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_squad') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'photoUrl', 'jerseyNumber', 'position', 'birthDate', 'appearances', 'goals', 'assists', 'yellowCards', 'redCards', 'notes', 'fitnessStatus', 'injuryNote', 'expectedReturn', 'preferredFoot', 'rating', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(playerId) && hasPermission(clubId, 'manage_squad');
+      }
+
+      // Calendar Events, Matches, Trainings & Call-Ups
+      match /events/{eventId} {
+        allow get: if isSignedIn() && isValidId(eventId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(eventId) &&
+                         incoming().keys().hasAll(['clubId', 'type', 'title', 'opponent', 'dateTimeMillis', 'venue', 'homeMatch', 'completed', 'homeGoals', 'awayGoals', 'scorers', 'calledUpIds', 'callUpResponses', 'callUpNotes', 'statsSynced', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'type', 'title', 'opponent', 'dateTimeMillis', 'venue', 'homeMatch', 'completed', 'homeGoals', 'awayGoals', 'scorers', 'calledUpIds', 'callUpResponses', 'callUpNotes', 'statsSynced', 'notes', 'liveEvents', 'matchRatings', 'manOfTheMatchId', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidEvent(incoming()) &&
+                         incoming().clubId == clubId &&
+                         hasPermission(clubId, 'manage_calendar');
+        allow update: if isSignedIn() && isValidId(eventId) &&
+                         isValidEvent(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_calendar') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'opponent', 'dateTimeMillis', 'venue', 'homeMatch', 'completed', 'homeGoals', 'awayGoals', 'scorers', 'calledUpIds', 'callUpResponses', 'callUpNotes', 'statsSynced', 'notes', 'liveEvents', 'matchRatings', 'manOfTheMatchId', 'memberUids', 'updatedAt'])) ||
+                           (hasPermission(clubId, 'manage_callups') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['calledUpIds', 'callUpResponses', 'callUpNotes', 'updatedAt'])) ||
+                           (isClubMember(clubId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(eventId) && hasPermission(clubId, 'manage_calendar');
+      }
+
+      // Communications / Internal Noticeboard
+      match /communications/{commId} {
+        allow get: if isSignedIn() && isValidId(commId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(commId) &&
+                         incoming().keys().hasAll(['clubId', 'title', 'body', 'category', 'pinned', 'targetRoles', 'authorUid', 'authorName', 'readByUids', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'title', 'body', 'category', 'pinned', 'targetRoles', 'authorUid', 'authorName', 'readByUids', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidCommunication(incoming()) &&
+                         incoming().clubId == clubId &&
+                         incoming().authorUid == request.auth.uid &&
+                         hasPermission(clubId, 'manage_communications');
+        allow update: if isSignedIn() && isValidId(commId) &&
+                         isValidCommunication(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_communications') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'targetRoles', 'readByUids', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(commId) && hasPermission(clubId, 'manage_communications');
+      }
+
+      // Sponsors
+      match /sponsors/{sponsorId} {
+        allow get: if isSignedIn() && isValidId(sponsorId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(sponsorId) &&
+                         incoming().keys().hasAll(['clubId', 'name', 'tier', 'description', 'contactName', 'contactEmail', 'contactPhone', 'websiteUrl', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'name', 'tier', 'logoUrl', 'description', 'contactName', 'contactEmail', 'contactPhone', 'websiteUrl', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidSponsor(incoming()) &&
+                         incoming().clubId == clubId &&
+                         hasPermission(clubId, 'manage_sponsors');
+        allow update: if isSignedIn() && isValidId(sponsorId) &&
+                         isValidSponsor(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_sponsors') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tier', 'logoUrl', 'description', 'contactName', 'contactEmail', 'contactPhone', 'websiteUrl', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(sponsorId) && hasPermission(clubId, 'manage_sponsors');
+      }
+
+      // Social Media Posts & Graphics Archive
+      match /social_posts/{postId} {
+        allow get: if isSignedIn() && isValidId(postId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(postId) &&
+                         incoming().keys().hasAll(['clubId', 'title', 'caption', 'platform', 'status', 'scheduledAtMillis', 'assignedToUid', 'assignedToName', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'title', 'caption', 'platform', 'status', 'scheduledAtMillis', 'mediaUrl', 'assignedToUid', 'assignedToName', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidSocialPost(incoming()) &&
+                         incoming().clubId == clubId &&
+                         hasPermission(clubId, 'manage_social');
+        allow update: if isSignedIn() && isValidId(postId) &&
+                         isValidSocialPost(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_social') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'platform', 'status', 'scheduledAtMillis', 'mediaUrl', 'assignedToUid', 'assignedToName', 'notes', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(postId) && hasPermission(clubId, 'manage_social');
+      }
+
+      // Tactical Formations & Pitch Drawings
+      match /tactics/{tacticId} {
+        allow get: if isSignedIn() && isValidId(tacticId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(tacticId) &&
+                         incoming().keys().hasAll(['clubId', 'title', 'formation', 'slots', 'strokesJson', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'title', 'formation', 'slots', 'strokesJson', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTacticBoard(incoming()) &&
+                         incoming().clubId == clubId &&
+                         (hasPermission(clubId, 'manage_calendar') || hasPermission(clubId, 'manage_squad'));
+        allow update: if isSignedIn() && isValidId(tacticId) &&
+                         isValidTacticBoard(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           ((hasPermission(clubId, 'manage_calendar') || hasPermission(clubId, 'manage_squad')) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'formation', 'slots', 'strokesJson', 'notes', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(tacticId) &&
+                         (hasPermission(clubId, 'manage_calendar') || hasPermission(clubId, 'manage_squad'));
+      }
+
+      // Club Treasury, Fees & Cashflow
+      match /finances/{entryId} {
+        allow get: if isSignedIn() && isValidId(entryId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(entryId) &&
+                         incoming().keys().hasAll(['clubId', 'title', 'type', 'category', 'amountCents', 'status', 'dateMillis', 'playerId', 'playerName', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'title', 'type', 'category', 'amountCents', 'status', 'dateMillis', 'playerId', 'playerName', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidFinanceEntry(incoming()) &&
+                         incoming().clubId == clubId &&
+                         hasPermission(clubId, 'manage_finances');
+        allow update: if isSignedIn() && isValidId(entryId) &&
+                         isValidFinanceEntry(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (hasPermission(clubId, 'manage_finances') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'category', 'amountCents', 'status', 'dateMillis', 'playerId', 'playerName', 'notes', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(entryId) && hasPermission(clubId, 'manage_finances');
+      }
+
+      // Kit & Equipment Inventory
+      match /inventory/{itemId} {
+        allow get: if isSignedIn() && isValidId(itemId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(itemId) &&
+                         incoming().keys().hasAll(['clubId', 'name', 'category', 'quantity', 'sizesSummary', 'conditionNote', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'name', 'category', 'quantity', 'sizesSummary', 'conditionNote', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidKitItem(incoming()) &&
+                         incoming().clubId == clubId &&
+                         (hasPermission(clubId, 'manage_squad') || hasPermission(clubId, 'manage_finances') || hasPermission(clubId, 'manage_calendar'));
+        allow update: if isSignedIn() && isValidId(itemId) &&
+                         isValidKitItem(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt && (
+                           ((hasPermission(clubId, 'manage_squad') || hasPermission(clubId, 'manage_finances') || hasPermission(clubId, 'manage_calendar')) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'sizesSummary', 'conditionNote', 'memberUids', 'updatedAt'])) ||
+                           (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(itemId) &&
+                         (hasPermission(clubId, 'manage_squad') || hasPermission(clubId, 'manage_finances') || hasPermission(clubId, 'manage_calendar'));
+      }
+
+      // Audit Logs (Immutable history; only memberUids propagation allowed on update)
+      match /audit_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(logId) && isClubMember(clubId);
+        allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() && isValidId(logId) &&
+                         incoming().keys().hasAll(['clubId', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'summary', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['clubId', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'summary', 'memberUids', 'createdAt']) &&
+                         isValidAuditLog(incoming()) &&
+                         incoming().clubId == clubId &&
+                         incoming().actorUid == request.auth.uid &&
+                         (isClubMember(clubId) || existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)));
+        allow update: if isSignedIn() && isValidId(logId) &&
+                         isValidAuditLog(incoming()) &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().actorUid == existing().actorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isClubMember(clubId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']);
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Football Club Manager",
+  "description": "SaaS management app for football clubs: squad, calendar, call-ups, stats, communications, sponsors, social media, and role-based team collaboration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
